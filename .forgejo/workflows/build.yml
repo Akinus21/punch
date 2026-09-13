@@ -9,8 +9,7 @@ on:
 jobs:
   test:
     name: Test
-    runs-on: docker
-    container: rust:1-alpine
+    runs-on: rust-ci
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,8 +22,7 @@ jobs:
 
   build:
     name: Build
-    runs-on: docker
-    container: rust:1-alpine
+    runs-on: rust-ci
     needs: test
     if: github.ref == 'refs/heads/main'
     steps:
