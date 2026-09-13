@@ -7,41 +7,25 @@ on:
   pull_request:
 
 jobs:
-  test:
-    name: Test
-    runs-on: rust-ci
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Clean cache
-        run: |
-          cargo clean
-          rm -rf ~/.cargo/registry/cache
-
-      - name: Build
-        run: cargo build --release 2>&1 | tee /tmp/build.log
-
-      - name: Test
-        run: cargo test --release 2>&1 | tee /tmp/test.log
-
   build:
     name: Build
     runs-on: rust-ci
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build native
+      - name: Build
         run: cargo build --release
+
+      - name: Test
+        run: cargo test --release
 
       - name: Compute shasum
         id: shasum
         run: |
           SHA=$(sha256sum target/release/whitelist-beacon | cut -d' ' -f1)
           echo "SHA=$SHA" >> $GITHUB_OUTPUT
+          echo "Binary SHA256: $SHA"
 
       - name: Upload release
         run: |
@@ -62,7 +46,7 @@ jobs:
         run: |
           set -e
           if [ "${{ vars.BREW_TAP_ENABLED }}" != "true" ]; then
-            echo "Skipping Homebrew (not enabled)"
+            echo "Skipping Homebrew (not enabled or not main branch push)"
             exit 0
           fi
           VER="${{ github.run_id }}"
