@@ -6,26 +6,13 @@ on:
       - main
   pull_request:
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  GITHUB_TOKEN:      ${{ github.token }}
-  GITHUB_SERVER_URL: ${{ github.server_url }}
-  GITHUB_REPOSITORY: ${{ github.repository }}
-  BOT_NAME:          ${{ vars.BOT_NAME || 'devops-bot' }}
-  BOT_EMAIL:         ${{ vars.BOT_EMAIL || 'devops-bot@akinus21.com' }}
-
 jobs:
   test:
     name: Test
-    runs-on: ${{ vars.RUNNER_LABEL || 'rust-ci' }}
+    runs-on: rust-ci
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
       - name: Clean cache
         run: |
@@ -40,31 +27,23 @@ jobs:
 
   build:
     name: Build
-    runs-on: ${{ vars.RUNNER_LABEL || 'rust-ci' }}
+    runs-on: rust-ci
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Configure git
-        run: |
-          git config --global user.email "$BOT_EMAIL"
-          git config --global user.name "$BOT_NAME"
 
       - name: Build native
         run: cargo build --release
 
-      - name: Compute binary shasum
+      - name: Compute shasum
         id: shasum
         run: |
           SHA=$(sha256sum target/release/whitelist-beacon | cut -d' ' -f1)
           echo "SHA=$SHA" >> $GITHUB_OUTPUT
 
-      - name: Upload to Release
-        id: upload
+      - name: Upload release
         run: |
           TAG="v${{ github.run_id }}"
           RESP=$(curl -s -X POST "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases" \
@@ -83,7 +62,7 @@ jobs:
         run: |
           set -e
           if [ "${{ vars.BREW_TAP_ENABLED }}" != "true" ]; then
-            echo "BREW_TAP_ENABLED not set, skipping Homebrew update"
+            echo "Skipping Homebrew (not enabled)"
             exit 0
           fi
           VER="${{ github.run_id }}"
@@ -92,33 +71,10 @@ jobs:
           DOWNLOAD_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VER/whitelist-beacon"
           curl -sL "$DOWNLOAD_URL" -o /tmp/whitelist-beacon
           VERIFIED_SHA=$(sha256sum /tmp/whitelist-beacon | cut -d' ' -f1)
-          echo "Verified SHA256: $VERIFIED_SHA"
+          echo "Verified: $VERIFIED_SHA"
           git clone "https://${{ secrets.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ vars.BREW_TAP_REPO }}.git" /tmp/tap
           cd /tmp/tap
-          python3 -c "
-ver='$VER'
-sha='$VERIFIED_SHA'
-url='$DOWNLOAD_URL'
-content='class WhitelistBeacon < Formula\n'
-content+='  desc \"Beacon CLI for whitelist.akinus21.com\"\n'
-content+='  homepage \"https://forge.akinus21.com/akinus/punch\"\n'
-content+='  url \"%s\"\n' % url
-content+='  version \"%s\"\n' % ver
-content+='  sha256 \"%s\"\n' % sha
-content+='  license \"MIT\"\n'
-content+='\n'
-content+='  def install\n'
-content+='    bin.install \"whitelist-beacon\"\n'
-content+='  end\n'
-content+='\n'
-content+='  test do\n'
-content+='    assert_match \"whitelist-beacon\", shell_output(\"#{bin}/whitelist-beacon --help\")\n'
-content+='  end\n'
-content+='end\n'
-with open('Formula/whitelist-beacon.rb','w') as f:
-    f.write(content)
-print(content)
-"
+          python3 -c "v='$VER'; s='$VERIFIED_SHA'; u='$DOWNLOAD_URL'; c='class WhitelistBeacon < Formula\n'; c+='  desc \"Beacon CLI\"\n'; c+='  homepage \"https://forge.akinus21.com/akinus/punch\"\n'; c+='  url \"%s\"\n' % u; c+='  version \"%s\"\n' % v; c+='  sha256 \"%s\"\n' % s; c+='  license \"MIT\"\n'; c+='\n  def install\n'; c+='    bin.install \"whitelist-beacon\"\n'; c+='  end\n'; c+='\n  test do\n'; c+='    assert_match \"whitelist-beacon\", shell_output(\"#{bin}/whitelist-beacon --help\")\n'; c+='  end\n'; c+='end\n'; open('Formula/whitelist-beacon.rb','w').write(c); print(c)"
           git add -A
           git commit -m "chore: bump whitelist-beacon to v$VER"
           git push "https://${{ secrets.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ vars.BREW_TAP_REPO }}.git" main
