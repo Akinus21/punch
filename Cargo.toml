@@ -1,0 +1,12 @@
+[package]
+name = "whitelist-beacon"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+reqwest = { version = "0.12", features = ["json", "blocking", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+directories = "5"
+anyhow = "1"
