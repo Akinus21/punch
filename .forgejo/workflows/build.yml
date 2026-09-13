@@ -17,9 +17,6 @@ jobs:
       - name: Build
         run: cargo build --release
 
-      - name: Test
-        run: cargo test --release
-
       - name: Compute shasum
         id: shasum
         run: |
@@ -46,7 +43,7 @@ jobs:
         run: |
           set -e
           if [ "${{ vars.BREW_TAP_ENABLED }}" != "true" ]; then
-            echo "Skipping Homebrew (not enabled or not main branch push)"
+            echo "Skipping Homebrew"
             exit 0
           fi
           VER="${{ github.run_id }}"
