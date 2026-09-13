@@ -14,34 +14,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cargo registry cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/registry
-          key: cargo-reg-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-reg-${{ runner.os }}-
-
-      - name: Cargo git cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/git
-          key: cargo-git-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-git-${{ runner.os }}-
-
-      - name: Cargo target cache
-        uses: actions/cache@v4
-        with:
-          path: target
-          key: cargo-target-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            cargo-target-${{ runner.os }}-
+      - name: Install sccache
+        run: |
+          curl -sL https://github.com/mozilla/sccache/releases/latest/download/sccache-x86_64-unknown-linux-musl.tar.gz | tar xz
+          mv sccache-x86_64-unknown-linux-musl/sccache /usr/local/bin/
+          sccache --version
 
       - name: Build
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_CACHE_SIZE: 500M
         run: cargo build --release
 
       - name: Test
+        env:
+          RUSTC_WRAPPER: sccache
         run: cargo test --release
 
       - name: Compute shasum
