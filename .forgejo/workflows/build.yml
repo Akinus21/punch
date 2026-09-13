@@ -11,9 +11,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GITHUB_TOKEN:      ${{ github.token }}
-  GITHUB_SERVER_URL: ${{ github.server_url }}
+  GITHUB_TOKEN:       ${{ github.token }}
+  GITHUB_SERVER_URL:  ${{ github.server_url }}
   GITHUB_REPOSITORY: ${{ github.repository }}
+  BOT_NAME:          ${{ vars.BOT_NAME || 'devops-bot' }}
+  BOT_EMAIL:         ${{ vars.BOT_EMAIL || 'devops-bot@akinus21.com' }}
+  BREW_TAP_ENABLED:  ${{ vars.BREW_TAP_ENABLED || 'false' }}
+  BREW_TAP_REPO:     ${{ vars.BREW_TAP_REPO || '' }}
+  TAP_TOKEN:         ${{ secrets.TAP_TOKEN || '' }}
 
 jobs:
   test:
@@ -42,36 +47,46 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Configure git
+        run: |
+          git config --global user.email "$BOT_EMAIL"
+          git config --global user.name "$BOT_NAME"
+
       - name: Build x86_64
         run: |
-          mkdir -p releases
+          mkdir -p /tmp/bottles/whitelist-beacon
           cargo build --release --target x86_64-unknown-linux-gnu
-          cp target/x86_64-unknown-linux-gnu/release/whitelist-beacon releases/
+          cp target/x86_64-unknown-linux-gnu/release/whitelist-beacon /tmp/bottles/whitelist-beacon/
+          tar czf /tmp/whitelist-beacon-${{ github.run_id }}.x86_64.tar.gz -C /tmp bottles/whitelist-beacon
+          echo "x86_64 built"
 
       - name: Build ARM64
         run: |
           rustup target add aarch64-unknown-linux-gnu 2>&1 | tail -3
           cargo build --release --target aarch64-unknown-linux-gnu
-          cp target/aarch64-unknown-linux-gnu/release/whitelist-beacon releases/
+          cp target/aarch64-unknown-linux-gnu/release/whitelist-beacon /tmp/bottles/whitelist-beacon/
+          tar czf /tmp/whitelist-beacon-${{ github.run_id }}.arm64.tar.gz -C /tmp bottles/whitelist-beacon
+          echo "arm64 built"
 
-      - name: Upload to Release
+      - name: Compute shasums
+        run: |
+          X86_64_SHA=$(sha256sum /tmp/whitelist-beacon-${{ github.run_id }}.x86_64.tar.gz | cut -d' ' -f1)
+          ARM64_SHA=$(sha256sum /tmp/whitelist-beacon-${{ github.run_id }}.arm64.tar.gz | cut -d' ' -f1)
+          echo "X86_64_SHA=$X86_64_SHA" >> $GITHUB_OUTPUT
+          echo "ARM64_SHA=$ARM64_SHA" >> $GITHUB_OUTPUT
+          echo "x86_64: $X86_64_SHA"
+          echo "arm64:  $ARM64_SHA"
+
+      - name: Upload release
         run: |
           TAG="v${{ github.run_id }}"
-          # Create or find release for this tag
-          RELEASE_ID=$(curl -s "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
-            -H "Authorization: token $GITHUB_TOKEN" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+          RESP=$(curl -s -X POST "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases" \
+            -H "Authorization: token $GITHUB_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"tag_name\":\"$TAG\",\"name\":\"Build $TAG\",\"body\":\"Auto-generated release\"}")
+          RELEASE_ID=$(echo "$RESP" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
 
-          if [ -z "$RELEASE_ID" ]; then
-            # Create release
-            RESP=$(curl -s -X POST "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases" \
-              -H "Authorization: token $GITHUB_TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"tag_name\":\"$TAG\",\"name\":\"Build $TAG\",\"body\":\"Auto-generated release from run ${{ github.run_id }}\"}")
-            RELEASE_ID=$(echo "$RESP" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
-          fi
-
-          # Upload artifacts
-          for f in releases/*; do
+          for f in /tmp/whitelist-beacon-${{ github.run_id }}.*.tar.gz; do
             NAME=$(basename "$f")
             curl -s -X POST \
               "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$NAME" \
@@ -80,3 +95,34 @@ jobs:
               --data-binary "@$f"
             echo "Uploaded $NAME"
           done
+
+      - name: Update Homebrew formula
+        if: env.BREW_TAP_ENABLED == 'true'
+        run: |
+          GITHUB_SERVER_HOST="${GITHUB_SERVER_URL#https://}"
+          git clone "https://${{ env.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ env.BREW_TAP_REPO }}.git" /tmp/tap
+          cd /tmp/tap
+
+          VERSION="${{ github.run_id }}"
+          ARTIFACT_BASE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+
+          # Detect or create formula
+          FORMULA_PATH=$(ls Formula/whitelist-beacon.rb 2>/dev/null || echo "")
+          if [ -z "$FORMULA_PATH" ]; then
+            echo "ERROR: Formula whitelist-beacon.rb not found in tap"
+            exit 1
+          fi
+
+          sed -i "s/^  version \".*\"/  version \"$VERSION\"/" "$FORMULA_PATH"
+          sed -i "s|root_url \".*\"|root_url \"$ARTIFACT_BASE\"|" "$FORMULA_PATH"
+          sed -i "s|x86_64_linux:  \".*\"|x86_64_linux:  \"${{ steps.compute-shasums.outputs.X86_64_SHA }}\"|" "$FORMULA_PATH"
+          sed -i "s|arm64_linux:    \".*\"|arm64_linux:    \"${{ steps.compute-shasums.outputs.ARM64_SHA }}\"|" "$FORMULA_PATH"
+
+          rm -f "$FORMULA_PATH.bak"
+          cat "$FORMULA_PATH"
+          git config user.email "$BOT_EMAIL"
+          git config user.name "$BOT_NAME"
+          git add -A
+          git commit -m "chore: bump whitelist-beacon to v$VERSION"
+          git push "https://${{ env.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ env.BREW_TAP_REPO }}.git" main
+          echo "Formula updated"
