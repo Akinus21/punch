@@ -100,33 +100,31 @@ jobs:
           git clone "https://${{ env.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ env.BREW_TAP_REPO }}.git" /tmp/tap
           cd /tmp/tap
 
-          # Generate formula via Python (avoids heredoc escaping issues)
-          python3 << PYEOF
-import os
-ver = os.environ['VER']
-sha = os.environ['VERIFIED_SHA']
-url = os.environ['DOWNLOAD_URL']
-formula = f'''class WhitelistBeacon < Formula
-  desc "Beacon CLI for whitelist.akinus21.com"
-  homepage "https://forge.akinus21.com/akinus/punch"
-  url "{url}"
-  version "{ver}"
-  sha256 "{sha}"
-  license "MIT"
-
-  def install
-    bin.install "whitelist-beacon"
-  end
-
-  test do
-    assert_match "whitelist-beacon", shell_output("#{{bin}}/whitelist-beacon --help")
-  end
-end
-'''
+          # Write formula generation script to disk first (avoids YAML/heredoc issues)
+          python3 -c "
+ver = '$VER'
+sha = '$VERIFIED_SHA'
+url = '$DOWNLOAD_URL'
+content = 'class WhitelistBeacon < Formula\n'
+content += '  desc \"Beacon CLI for whitelist.akinus21.com\"\n'
+content += '  homepage \"https://forge.akinus21.com/akinus/punch\"\n'
+content += '  url \"%s\"\n' % url
+content += '  version \"%s\"\n' % ver
+content += '  sha256 \"%s\"\n' % sha
+content += '  license \"MIT\"\n'
+content += '\n'
+content += '  def install\n'
+content += '    bin.install \"whitelist-beacon\"\n'
+content += '  end\n'
+content += '\n'
+content += '  test do\n'
+content += '    assert_match \"whitelist-beacon\", shell_output(\"#{bin}/whitelist-beacon --help\")\n'
+content += '  end\n'
+content += 'end\n'
 with open('Formula/whitelist-beacon.rb', 'w') as f:
-    f.write(formula)
-print(formula)
-PYEOF
+    f.write(content)
+print(content)
+"
 
           git add -A
           git commit -m "chore: bump whitelist-beacon to v$VER"
