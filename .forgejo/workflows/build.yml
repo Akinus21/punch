@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GITHUB_TOKEN:       ${{ github.token }}
-  GITHUB_SERVER_URL:  ${{ github.server_url }}
+  GITHUB_TOKEN:      ${{ github.token }}
+  GITHUB_SERVER_URL: ${{ github.server_url }}
   GITHUB_REPOSITORY: ${{ github.repository }}
   BOT_NAME:          ${{ vars.BOT_NAME || 'devops-bot' }}
   BOT_EMAIL:         ${{ vars.BOT_EMAIL || 'devops-bot@akinus21.com' }}
@@ -58,13 +58,16 @@ jobs:
           git config --global user.name "$BOT_NAME"
 
       - name: Build native
-        run: |
-          mkdir -p releases
-          cargo build --release
-          cp target/release/whitelist-beacon releases/
-          echo "Native build complete"
+        run: cargo build --release
 
-      - name: Upload release
+      - name: Compute binary shasum
+        id: shasum
+        run: |
+          SHA=$(sha256sum target/release/whitelist-beacon | cut -d' ' -f1)
+          echo "SHA=$SHA" >> $GITHUB_OUTPUT
+
+      - name: Upload to Release
+        id: upload
         run: |
           TAG="v${{ github.run_id }}"
           RESP=$(curl -s -X POST "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases" \
@@ -72,10 +75,60 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"tag_name\":\"$TAG\",\"name\":\"Build $TAG\",\"body\":\"Auto-generated release\"}")
           RELEASE_ID=$(echo "$RESP" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
-
+          echo "RELEASE_ID=$RELEASE_ID" >> $GITHUB_OUTPUT
           curl -s -X POST \
             "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=whitelist-beacon" \
             -H "Authorization: token $GITHUB_TOKEN" \
             -H "Content-Type: application/octet-stream" \
-            --data-binary "@releases/whitelist-beacon"
-          echo "Uploaded binary"
+            --data-binary "@target/release/whitelist-beacon"
+
+      - name: Update Homebrew formula
+        if: env.BREW_TAP_ENABLED == 'true'
+        run: |
+          set -e
+          VER="${{ github.run_id }}"
+          SHA="${{ steps.shasum.outputs.SHA }}"
+          GITHUB_SERVER_HOST="${GITHUB_SERVER_URL#https://}"
+          DOWNLOAD_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VER/whitelist-beacon"
+
+          # Download binary to verify sha256
+          curl -sL "$DOWNLOAD_URL" -o /tmp/whitelist-beacon
+          VERIFIED_SHA=$(sha256sum /tmp/whitelist-beacon | cut -d' ' -f1)
+          echo "Verified SHA256: $VERIFIED_SHA"
+
+          # Clone tap
+          git clone "https://${{ env.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ env.BREW_TAP_REPO }}.git" /tmp/tap
+          cd /tmp/tap
+
+          # Generate formula via Python (avoids heredoc escaping issues)
+          python3 << PYEOF
+import os
+ver = os.environ['VER']
+sha = os.environ['VERIFIED_SHA']
+url = os.environ['DOWNLOAD_URL']
+formula = f'''class WhitelistBeacon < Formula
+  desc "Beacon CLI for whitelist.akinus21.com"
+  homepage "https://forge.akinus21.com/akinus/punch"
+  url "{url}"
+  version "{ver}"
+  sha256 "{sha}"
+  license "MIT"
+
+  def install
+    bin.install "whitelist-beacon"
+  end
+
+  test do
+    assert_match "whitelist-beacon", shell_output("#{{bin}}/whitelist-beacon --help")
+  end
+end
+'''
+with open('Formula/whitelist-beacon.rb', 'w') as f:
+    f.write(formula)
+print(formula)
+PYEOF
+
+          git add -A
+          git commit -m "chore: bump whitelist-beacon to v$VER"
+          git push "https://${{ env.TAP_TOKEN }}@${GITHUB_SERVER_HOST}/${{ env.BREW_TAP_REPO }}.git" main
+          echo "Formula updated and pushed"
