@@ -14,6 +14,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Pre-fetch cargo index
+        run: cargo fetch
+
       - name: Build
         run: cargo build --release
 
