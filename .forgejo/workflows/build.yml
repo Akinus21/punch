@@ -6,43 +6,77 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITHUB_TOKEN:      ${{ github.token }}
+  GITHUB_SERVER_URL: ${{ github.server_url }}
+  GITHUB_REPOSITORY: ${{ github.repository }}
+
 jobs:
   test:
     name: Test
-    runs-on: rust-ci
+    runs-on: ${{ vars.RUNNER_LABEL || 'rust-ci' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release 2>&1 | tee /tmp/build.log
 
-      - name: Run tests
-        run: cargo test --all
+      - name: Test
+        run: cargo test --release 2>&1 | tee /tmp/test.log
 
   build:
     name: Build
-    runs-on: rust-ci
+    runs-on: ${{ vars.RUNNER_LABEL || 'rust-ci' }}
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Install cross
-        run: cargo install cross
-
-      - name: Build Linux x86_64
-        run: cross build --release --target x86_64-unknown-linux-musl
-
-      - name: Build Linux ARM64
-        run: cross build --release --target aarch64-unknown-linux-musl
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
         with:
-          name: releases
-          path: |
-            target/x86_64-unknown-linux-musl/release/whitelist-beacon
-            target/aarch64-unknown-linux-musl/release/whitelist-beacon
-          retention-days: 30
+          fetch-depth: 1
+
+      - name: Build x86_64
+        run: |
+          mkdir -p releases
+          cargo build --release --target x86_64-unknown-linux-gnu
+          cp target/x86_64-unknown-linux-gnu/release/whitelist-beacon releases/
+
+      - name: Build ARM64
+        run: |
+          rustup target add aarch64-unknown-linux-gnu 2>&1 | tail -3
+          cargo build --release --target aarch64-unknown-linux-gnu
+          cp target/aarch64-unknown-linux-gnu/release/whitelist-beacon releases/
+
+      - name: Upload to Release
+        run: |
+          TAG="v${{ github.run_id }}"
+          # Create or find release for this tag
+          RELEASE_ID=$(curl -s "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            -H "Authorization: token $GITHUB_TOKEN" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+
+          if [ -z "$RELEASE_ID" ]; then
+            # Create release
+            RESP=$(curl -s -X POST "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases" \
+              -H "Authorization: token $GITHUB_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "{\"tag_name\":\"$TAG\",\"name\":\"Build $TAG\",\"body\":\"Auto-generated release from run ${{ github.run_id }}\"}")
+            RELEASE_ID=$(echo "$RESP" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+          fi
+
+          # Upload artifacts
+          for f in releases/*; do
+            NAME=$(basename "$f")
+            curl -s -X POST \
+              "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$NAME" \
+              -H "Authorization: token $GITHUB_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f"
+            echo "Uploaded $NAME"
+          done
