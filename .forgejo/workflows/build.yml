@@ -51,11 +51,11 @@ jobs:
           curl -sL "$DOWNLOAD_URL" -o /tmp/whitelist-beacon
           VERIFIED_SHA=$(sha256sum /tmp/whitelist-beacon | cut -d' ' -f1)
           echo "Verified: $VERIFIED_SHA"
-          git clone "https://${{ secrets.TAP_TOKEN }}@forge.akinus21.com/${{ vars.BREW_TAP_REPO }}.git" /tmp/tap
+          git clone "https://${{ secrets.TAP_TOKEN }}@forge.akinus21.com/akinus/homebrew-akinus21-forge.git" /tmp/tap
           cd /tmp/tap
           python3 -c "v='$VER'; s='$VERIFIED_SHA'; u='$DOWNLOAD_URL'; c='class WhitelistBeacon < Formula\n'; c+='  desc \"Beacon CLI\"\n'; c+='  homepage \"https://forge.akinus21.com/akinus/punch\"\n'; c+='  url \"%s\"\n' % u; c+='  version \"%s\"\n' % v; c+='  sha256 \"%s\"\n' % s; c+='  license \"MIT\"\n'; c+='\n  def install\n'; c+='    bin.install \"whitelist-beacon\"\n'; c+='  end\n'; c+='\n  test do\n'; c+='    assert_match \"whitelist-beacon\", shell_output(\"#{bin}/whitelist-beacon --help\")\n'; c+='  end\n'; c+='end\n'; open('Formula/whitelist-beacon.rb','w').write(c); print(c)"
           git add -A
           git config --global user.email "hermes@akinus21.com"
           git config --global user.name "Hermes Agent"
           git commit -m "chore: bump whitelist-beacon to v$VER"
-          git push "https://${{ secrets.TAP_TOKEN }}@forge.akinus21.com/${{ vars.BREW_TAP_REPO }}.git" main
+          git push "https://${{ secrets.TAP_TOKEN }}@forge.akinus21.com/akinus/homebrew-akinus21-forge.git" main
