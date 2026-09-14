@@ -23,7 +23,7 @@ jobs:
       - name: Compute shasum
         id: shasum
         run: |
-          SHA=$(sha256sum target/release/whitelist-beacon | cut -d' ' -f1)
+          SHA=$(sha256sum target/release/punch | cut -d' ' -f1)
           echo "SHA=$SHA" >> $GITHUB_OUTPUT
 
       - name: Upload release
@@ -36,10 +36,10 @@ jobs:
           RELEASE_ID=$(echo "$RESP" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
           echo "RELEASE_ID=$RELEASE_ID" >> $GITHUB_OUTPUT
           curl -s -X POST \
-            "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=whitelist-beacon" \
+            "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=punch" \
             -H "Authorization: token $GITHUB_TOKEN" \
             -H "Content-Type: application/octet-stream" \
-            --data-binary "@target/release/whitelist-beacon"
+            --data-binary "@target/release/punch"
 
       - name: Update Homebrew formula
         if: vars.BREW_TAP_ENABLED == 'true'
@@ -47,15 +47,15 @@ jobs:
           set -e
           VER="${{ github.run_id }}"
           SHA="${{ steps.shasum.outputs.SHA }}"
-          DOWNLOAD_URL="https://forge.akinus21.com/$GITHUB_REPOSITORY/releases/download/v$VER/whitelist-beacon"
-          curl -sL "$DOWNLOAD_URL" -o /tmp/whitelist-beacon
-          VERIFIED_SHA=$(sha256sum /tmp/whitelist-beacon | cut -d' ' -f1)
+          DOWNLOAD_URL="https://forge.akinus21.com/$GITHUB_REPOSITORY/releases/download/v$VER/punch"
+          curl -sL "$DOWNLOAD_URL" -o /tmp/punch
+          VERIFIED_SHA=$(sha256sum /tmp/punch | cut -d' ' -f1)
           echo "Verified: $VERIFIED_SHA"
           git clone "https://${{ secrets.TAP_TOKEN }}@forge.akinus21.com/${{ vars.BREW_TAP_REPO }}.git" /tmp/tap
           cd /tmp/tap
-          python3 -c "v='$VER'; s='$VERIFIED_SHA'; u='$DOWNLOAD_URL'; c='class Punch < Formula\n'; c+='  desc \"Beacon CLI\"\n'; c+='  homepage \"https://forge.akinus21.com/akinus/punch\"\n'; c+='  url \"%s\"\n' % u; c+='  version \"%s\"\n' % v; c+='  sha256 \"%s\"\n' % s; c+='  license \"MIT\"\n'; c+='\n  def install\n'; c+='    bin.install \"whitelist-beacon\" => \"punch\"\n'; c+='  end\n'; c+='\n  test do\n'; c+='    assert_match \"punch\", shell_output(\"#{bin}/punch --help\")\n'; c+='  end\n'; c+='end\n'; open('Formula/punch.rb','w').write(c); print(c)"
+          python3 -c "v='$VER'; s='$VERIFIED_SHA'; u='$DOWNLOAD_URL'; c='class Punch < Formula\n'; c+='  desc \"Beacon CLI\"\n'; c+='  homepage \"https://forge.akinus21.com/akinus/punch\"\n'; c+='  url \"%s\"\n' % u; c+='  version \"%s\"\n' % v; c+='  sha256 \"%s\"\n' % s; c+='  license \"MIT\"\n'; c+='\n  def install\n'; c+='    bin.install \"punch\"\n'; c+='  end\n'; c+='\n  test do\n'; c+='    assert_match \"punch\", shell_output(\"#{bin}/punch --help\")\n'; c+='  end\n'; c+='end\n'; open('Formula/punch.rb','w').write(c); print(c)"
           git add -A
           git config --global user.email "hermes@akinus21.com"
           git config --global user.name "Hermes Agent"
-          git commit -m "chore: bump whitelist-beacon to v$VER"
+          git commit -m "chore: bump punch to v$VER"
           git push "https://${{ secrets.TAP_TOKEN }}@forge.akinus21.com/${{ vars.BREW_TAP_REPO }}.git" main
