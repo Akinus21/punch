@@ -47,7 +47,7 @@ jobs:
           set -e
           VER="${{ github.run_id }}"
           SHA="${{ steps.shasum.outputs.SHA }}"
-          DOWNLOAD_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VER/whitelist-beacon"
+          DOWNLOAD_URL="https://forge.akinus21.com/$GITHUB_REPOSITORY/releases/download/v$VER/whitelist-beacon"
           curl -sL "$DOWNLOAD_URL" -o /tmp/whitelist-beacon
           VERIFIED_SHA=$(sha256sum /tmp/whitelist-beacon | cut -d' ' -f1)
           echo "Verified: $VERIFIED_SHA"
