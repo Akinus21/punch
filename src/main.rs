@@ -182,7 +182,7 @@ fn do_setup() -> Result<()> {
 
     let endpoint = prompt("endpoint", Some("https://whitelist.akinus21.com/update"));
     let rivet_key = prompt_password("rivet_key");
-    let username = prompt("username", Some("gabriel"));
+    let username = prompt("username", Some("user"));
     let device_name = prompt("device_name", Some("laptop"));
     let interval_secs = loop {
         let val = prompt("interval_secs (seconds)", Some("300"));
